@@ -18,17 +18,19 @@ module RegisterFile(input reset,
     // Read Asynchronously & Write Synchronously
     assign rs1_dout = rf[rs1];
     assign rs2_dout = rf[rs2];
-    always @(negedge clk) begin
-      if (write_enable & (rd != 0))
-        rf[rd] <= rd_din;
-    end
 
-    // Register-File Reset Logic
-    always @(posedge clk) begin
-      if (reset) begin
-        for (i = 0; i < 32; i = i + 1)
-          rf[i] <= 32'b0;
-        rf[2] <= 32'h2ffc; // stack pointer
+    always @(clk) begin
+      if (clk == 0) begin
+        if (write_enable & (rd != 0)) begin
+          rf[rd] <= rd_din;
+        end
+      end
+      else begin
+        if (reset) begin
+          for (i = 0; i < 32; i = i + 1)
+            rf[i] <= 32'b0;
+          rf[2] <= 32'h2ffc; // stack pointer
+        end
       end
     end
 
