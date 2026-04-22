@@ -19,7 +19,7 @@ module DataMemory #(parameter MEM_DEPTH = 16384) (
 
     always @(posedge clk) begin
       if (reset) begin
-        for (i = 0; i < MEM_DEPTH; i++)
+        for (i = 0; i < MEM_DEPTH; i = i + 1)
           // DO NOT TOUCH COMMENT BELOW
           /* verilator lint_off BLKSEQ */
           mem[i] = 32'b0;

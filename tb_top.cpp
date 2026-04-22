@@ -3,11 +3,17 @@
 
 #include <iostream>
 #include <fstream>
+#include <iomanip>
+#include <stdlib.h>
 #include <string>
 
 #include "Vtop.h"
 
 using namespace std;
+
+#define MAX_SIM_TIME 10000
+int sim_time = 0;
+int total_cycle = 0;
 
 void next_cycle(Vtop* dut, VerilatedVcdC* m_trace) {
     dut->clk ^= 1;
