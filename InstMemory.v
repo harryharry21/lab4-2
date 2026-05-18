@@ -24,7 +24,7 @@ module InstMemory #(parameter MEM_DEPTH = 1024) (
           // DO NOT TOUCH COMMENT ABOVE
         
         // Provide path of the file including instructions with binary format
-        $readmemh("/path/to/binary_format/file", mem);
+        $readmemh("student_tb/non-controlflow_mem.txt", mem);
       end
     end
 endmodule

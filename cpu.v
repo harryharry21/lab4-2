@@ -9,13 +9,14 @@ module cpu(input reset,
   reg [31:0] IF_ID_inst, IF_ID_pc;
 
   reg [31:0] ID_EX_pc;
-  reg [31:0] ID_EX_rs1, ID_EX_rs2, ID_EX_imm_i, ID_EX_imm_s, ID_EX_imm_b;
+  reg [31:0] ID_EX_rs1, ID_EX_rs2, ID_EX_imm_i, ID_EX_imm_s, ID_EX_imm_b, ID_EX_imm_j;
   reg [4:0] ID_EX_rs1_idx, ID_EX_rs2_idx, ID_EX_rd;
   reg [6:0] ID_EX_opcode, ID_EX_funct7;
   reg [2:0] ID_EX_funct3;
   reg ID_EX_reg_write;
   reg ID_EX_mem_read, ID_EX_mem_write, ID_EX_mem_to_reg;
   reg ID_EX_branch;
+  reg ID_EX_jal, ID_EX_jalr;
   reg ID_EX_halt;
 
   reg [31:0] EX_MEM_alu, EX_MEM_rs2, EX_MEM_pc_branch;
@@ -81,6 +82,13 @@ module cpu(input reset,
                        IF_ID_inst[11:8],
                        1'b0};
 
+  wire [31:0] imm_j = {{11{IF_ID_inst[31]}},
+                       IF_ID_inst[31],
+                       IF_ID_inst[19:12],
+                       IF_ID_inst[20],
+                       IF_ID_inst[30:21],
+                       1'b0};
+
   wire [4:0] if_rs1 = IF_ID_inst[19:15];
   wire [4:0] if_rs2 = IF_ID_inst[24:20];
 
@@ -100,8 +108,10 @@ module cpu(input reset,
   always @(posedge clk) begin
     if (reset)
       pc <= 0;
-    else if (EX_MEM_branch_taken)
-      pc <= EX_MEM_pc_branch;
+    else if (ID_EX_halt)
+      pc <= pc;
+    else if (control_taken)
+      pc <= correct_pc;
     else if (!stall)
       pc <= pc + 4;
   end
@@ -110,7 +120,7 @@ module cpu(input reset,
     if (reset) begin
       IF_ID_inst <= 0;
       IF_ID_pc <= 0;
-    end else if (EX_MEM_branch_taken) begin
+    end else if (control_taken || ID_EX_halt) begin
       IF_ID_inst <= 0;
       IF_ID_pc <= 0;
     end else if (!stall) begin
@@ -163,6 +173,8 @@ module cpu(input reset,
 
       7'b0000011: alu_out_reg = fwd_rs1 + ID_EX_imm_i;
       7'b0100011: alu_out_reg = fwd_rs1 + ID_EX_imm_s;
+      7'b1101111: alu_out_reg = ID_EX_pc + 4;
+      7'b1100111: alu_out_reg = ID_EX_pc + 4;
 
       default: alu_out_reg = 0;
     endcase
@@ -175,13 +187,14 @@ module cpu(input reset,
     print_reg[17];
 
   always @(posedge clk) begin
-    if (reset || stall || EX_MEM_branch_taken) begin
+    if (reset || stall || control_taken || ID_EX_halt) begin
       ID_EX_pc <= 0;
       ID_EX_rs1 <= 0;
       ID_EX_rs2 <= 0;
       ID_EX_imm_i <= 0;
       ID_EX_imm_s <= 0;
       ID_EX_imm_b <= 0;
+      ID_EX_imm_j <= 0;
       ID_EX_rs1_idx <= 0;
       ID_EX_rs2_idx <= 0;
       ID_EX_rd <= 0;
@@ -193,6 +206,8 @@ module cpu(input reset,
       ID_EX_mem_write <= 0;
       ID_EX_mem_to_reg <= 0;
       ID_EX_branch <= 0;
+      ID_EX_jal <= 0;
+      ID_EX_jalr <= 0;
       ID_EX_halt <= 0;
     end else begin
       ID_EX_pc <= IF_ID_pc;
@@ -201,6 +216,7 @@ module cpu(input reset,
       ID_EX_imm_i <= imm_i;
       ID_EX_imm_s <= imm_s;
       ID_EX_imm_b <= imm_b;
+      ID_EX_imm_j <= imm_j;
       ID_EX_rs1_idx <= IF_ID_inst[19:15];
       ID_EX_rs2_idx <= IF_ID_inst[24:20];
       ID_EX_rd <= IF_ID_inst[11:7];
@@ -210,11 +226,15 @@ module cpu(input reset,
 
       ID_EX_reg_write <= (opcode == 7'b0110011) ||
                          (opcode == 7'b0010011) ||
-                         (opcode == 7'b0000011);
+                         (opcode == 7'b0000011) ||
+                         (opcode == 7'b1101111) ||
+                         (opcode == 7'b1100111);
       ID_EX_mem_read <= (opcode == 7'b0000011);
       ID_EX_mem_write <= (opcode == 7'b0100011);
       ID_EX_mem_to_reg <= (opcode == 7'b0000011);
       ID_EX_branch <= (opcode == 7'b1100011);
+      ID_EX_jal <= (opcode == 7'b1101111);
+      ID_EX_jalr <= (opcode == 7'b1100111);
       ID_EX_halt <= (IF_ID_inst == 32'h00000073) && (x17_value == 32'd10);
     end
   end
@@ -237,6 +257,17 @@ module cpu(input reset,
 
   wire branch_taken = ID_EX_branch && branch_cond;
 
+  wire [31:0] branch_target = ID_EX_pc + ID_EX_imm_b;
+  wire [31:0] jal_target = ID_EX_pc + ID_EX_imm_j;
+  wire [31:0] jalr_target = (fwd_rs1 + ID_EX_imm_i) & 32'hfffffffe;
+
+  wire control_taken = branch_taken || ID_EX_jal || ID_EX_jalr;
+
+  wire [31:0] correct_pc =
+    ID_EX_jalr ? jalr_target :
+    ID_EX_jal  ? jal_target :
+    branch_target;
+
   always @(posedge clk) begin
     if (reset) begin
       EX_MEM_alu <= 0;
@@ -254,7 +285,7 @@ module cpu(input reset,
       EX_MEM_rs2 <= fwd_rs2;
       EX_MEM_rd <= ID_EX_rd;
 
-      EX_MEM_pc_branch <= ID_EX_pc + ID_EX_imm_b;
+      EX_MEM_pc_branch <= branch_target;
       EX_MEM_branch_taken <= branch_taken;
 
       EX_MEM_reg_write <= ID_EX_reg_write;
